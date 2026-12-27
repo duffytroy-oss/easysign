@@ -1,3 +1,4 @@
+
 import * as pdfjsLib
     from "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.7.284/build/pdf.mjs";
 
@@ -5,208 +6,314 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.7.284/build/pdf.worker.mjs";
 
 
-const params =
-    new URLSearchParams(
-        window.location.search
-    );
+// MARK: - Configuration
 
-const token =
-    params.get(
-        "token"
-    );
+const apiBase =
+    "https://ltatudiuhozwbufqybxd.supabase.co/functions/v1";
+
+const params =
+    new URLSearchParams(window.location.search);
+
+const token = params.get("token");
+
+const $ = id => document.getElementById(id);
 
 
 // MARK: - Main Elements
 
-const loadingCard =
-    document.getElementById(
-        "loadingCard"
-    );
+const loadingCard = $("loadingCard");
+const errorCard = $("errorCard");
+const errorMessage = $("errorMessage");
+const signingContent = $("signingContent");
 
-const errorCard =
-    document.getElementById(
-        "errorCard"
-    );
-
-const errorMessage =
-    document.getElementById(
-        "errorMessage"
-    );
-
-const signingContent =
-    document.getElementById(
-        "signingContent"
-    );
-
-const tenantNameElement =
-    document.getElementById(
-        "tenantName"
-    );
-
-const requestStatusElement =
-    document.getElementById(
-        "requestStatus"
-    );
+const tenantNameElement = $("tenantName");
+const requestStatusElement = $("requestStatus");
 
 
 // MARK: - PDF Elements
 
-const leasePDFViewer =
-    document.getElementById(
-        "leasePDFViewer"
-    );
-
-const pdfLoading =
-    document.getElementById(
-        "pdfLoading"
-    );
-
-const pdfError =
-    document.getElementById(
-        "pdfError"
-    );
-
-const pdfErrorMessage =
-    document.getElementById(
-        "pdfErrorMessage"
-    );
-
-const pdfToolbar =
-    document.getElementById(
-        "pdfToolbar"
-    );
-
-const pdfPageCount =
-    document.getElementById(
-        "pdfPageCount"
-    );
+const leasePDFViewer = $("leasePDFViewer");
+const pdfLoading = $("pdfLoading");
+const pdfError = $("pdfError");
+const pdfErrorMessage = $("pdfErrorMessage");
+const pdfToolbar = $("pdfToolbar");
+const pdfPageCount = $("pdfPageCount");
 
 
 // MARK: - Signature Elements
 
-const canvas =
-    document.getElementById(
-        "signatureCanvas"
-    );
+const signatureCard = $("signatureCard");
+const canvas = $("signatureCanvas");
+const context = canvas.getContext("2d");
 
-const context =
-    canvas.getContext(
-        "2d"
-    );
+const signatureWrapper = $("signatureWrapper");
+const signatureLockedOverlay = $("signatureLockedOverlay");
 
-const signatureWrapper =
-    document.getElementById(
-        "signatureWrapper"
-    );
+const clearButton = $("clearSignatureButton");
+const replaceButton = $("replaceSignatureButton");
 
-const signatureLockedOverlay =
-    document.getElementById(
-        "signatureLockedOverlay"
-    );
+const consentRow = $("consentRow");
+const consentCheckbox = $("consentCheckbox");
 
-const clearButton =
-    document.getElementById(
-        "clearSignatureButton"
-    );
-
-const replaceButton =
-    document.getElementById(
-        "replaceSignatureButton"
-    );
-
-const consentRow =
-    document.getElementById(
-        "consentRow"
-    );
-
-const consentCheckbox =
-    document.getElementById(
-        "consentCheckbox"
-    );
-
-const acceptButton =
-    document.getElementById(
-        "acceptSignatureButton"
-    );
-
-const signatureMessage =
-    document.getElementById(
-        "signatureMessage"
-    );
+const acceptButton = $("acceptSignatureButton");
+const signatureMessage = $("signatureMessage");
 
 
 // MARK: - Completion Elements
 
-const finalReviewCard =
-    document.getElementById(
-        "finalReviewCard"
-    );
+const finalReviewCard = $("finalReviewCard");
+const signedDateText = $("signedDateText");
 
-const signedDateText =
-    document.getElementById(
-        "signedDateText"
-    );
+const completeSigningButton = $("completeSigningButton");
+const completionMessage = $("completionMessage");
 
-const completeSigningButton =
-    document.getElementById(
-        "completeSigningButton"
-    );
-
-const completionMessage =
-    document.getElementById(
-        "completionMessage"
-    );
-
-const testCompletionCard =
-    document.getElementById(
-        "testCompletionCard"
-    );
+const testCompletionCard = $("testCompletionCard");
 
 
 // MARK: - State
 
-let isDrawing =
-    false;
+let isDrawing = false;
+let hasSignature = false;
+let signatureAccepted = false;
 
-let hasSignature =
-    false;
+let lastPoint = null;
+let acceptedSignatureDataURL = null;
 
-let signatureAccepted =
-    false;
+let signerRole = "tenant";
+let documentType = "lease";
+let agreementVersion = 1;
 
-let lastPoint =
-    null;
+let currentPDFURL = null;
+let loadedPDFDocument = null;
 
-let acceptedSignatureDataURL =
-    null;
+let pdfRenderGeneration = 0;
+let pdfResizeTimer = null;
 
-let signerRole =
-    "tenant";
-
-let currentPDFURL =
-    null;
-
-let loadedPDFDocument =
-    null;
-
-let pdfRenderGeneration =
-    0;
-
-let pdfResizeTimer =
-    null;
+let pdfReady = false;
+let signingAllowed = false;
+let isSubmitting = false;
+let signingFinished = false;
+let agreementSuperseded = false;
 
 
-// MARK: - Start
+// MARK: - Document Labels
 
-if (!token) {
+function isInspection() {
 
-    showError(
-        "This signing link does not contain a token."
+    return documentType === "inspection";
+}
+
+function documentLabel() {
+
+    return isInspection()
+        ? "inspection report"
+        : "lease";
+}
+
+
+// MARK: - API Error Handling
+
+class EasySignAPIError extends Error {
+
+    constructor(message, code = null) {
+
+        super(message);
+
+        this.code = code;
+    }
+}
+
+async function readAPIResponse(
+    response,
+    fallbackMessage
+) {
+
+    const data =
+        await response.json().catch(() => null);
+
+    if (
+        !response.ok ||
+        !data ||
+        data.success !== true
+    ) {
+
+        throw new EasySignAPIError(
+
+            data?.message || fallbackMessage,
+
+            data?.error_code || null
+        );
+    }
+
+    return data;
+}
+
+function isSupersededError(error) {
+
+    return error?.code === "agreement_superseded";
+}
+
+
+// MARK: - Agreement Version Notice
+
+function showAgreementVersion() {
+
+    // Inspections do not use lease versioning.
+
+    if (isInspection()) {
+
+        return;
+    }
+
+    let versionCard =
+        $("agreementVersionCard");
+
+    if (!versionCard) {
+
+        versionCard =
+            document.createElement("section");
+
+        versionCard.id =
+            "agreementVersionCard";
+
+        versionCard.className =
+            "card";
+
+        const heading =
+            document.createElement("div");
+
+        heading.className =
+            "section-heading";
+
+        const textContainer =
+            document.createElement("div");
+
+        const title =
+            document.createElement("h2");
+
+        title.id =
+            "agreementVersionTitle";
+
+        const description =
+            document.createElement("p");
+
+        description.id =
+            "agreementVersionDescription";
+
+        textContainer.append(
+            title,
+            description
+        );
+
+        heading.appendChild(
+            textContainer
+        );
+
+        versionCard.appendChild(
+            heading
+        );
+
+        signingContent.prepend(
+            versionCard
+        );
+    }
+
+    const versionTitle =
+        $("agreementVersionTitle");
+
+    const versionDescription =
+        $("agreementVersionDescription");
+
+    if (agreementVersion > 1) {
+
+        versionTitle.textContent =
+            `Revised Agreement — Version ${agreementVersion}`;
+
+        versionDescription.textContent =
+            "This agreement replaces a previous version. " +
+            "Please review the updated terms before signing. " +
+            "All parties must sign this new version. " +
+            "Signatures from previous versions do not transfer.";
+
+    } else {
+
+        versionTitle.textContent =
+            "Lease Agreement — Version 1";
+
+        versionDescription.textContent =
+            "Please review the complete agreement before signing.";
+    }
+}
+
+
+// MARK: - Superseded Agreement
+
+function showSupersededAgreement() {
+
+    agreementSuperseded = true;
+    signingAllowed = false;
+    signingFinished = false;
+    signatureAccepted = false;
+    hasSignature = false;
+    acceptedSignatureDataURL = null;
+    pdfReady = false;
+
+    finishDrawing();
+
+    consentCheckbox.checked = false;
+    consentCheckbox.disabled = true;
+
+    clearCanvas();
+
+    // Stop any ongoing PDF rendering.
+
+    pdfRenderGeneration += 1;
+
+    clearTimeout(pdfResizeTimer);
+
+    loadedPDFDocument = null;
+    currentPDFURL = null;
+
+    leasePDFViewer.replaceChildren();
+
+    signatureCard.classList.add("hidden");
+    finalReviewCard.classList.add("hidden");
+    testCompletionCard.classList.add("hidden");
+
+    requestStatusElement.textContent =
+        "Superseded";
+
+    requestStatusElement.classList.remove(
+        "status-badge-success"
     );
 
-} else {
+    tenantNameElement.textContent =
+        "This agreement has been replaced.";
 
-    loadSigningRequest();
+    const errorHeading =
+        errorCard.querySelector("h2");
+
+    if (errorHeading) {
+
+        errorHeading.textContent =
+            "Agreement Superseded";
+    }
+
+    showError(
+
+        "This lease agreement has been replaced by a newer version " +
+        "and is no longer available for signing. " +
+        "Please use the latest signing invitation sent to your email."
+    );
+
+    updateSigningButtons();
+
+    errorCard.scrollIntoView({
+
+        behavior: "smooth",
+
+        block: "center"
+    });
 }
 
 
@@ -217,48 +324,65 @@ async function loadSigningRequest() {
     try {
 
         const endpoint =
-            "https://ltatudiuhozwbufqybxd.supabase.co/functions/v1/sign-document-api?token="
-            + encodeURIComponent(
-                token
-            );
+            `${apiBase}/sign-document-api?token=` +
+            encodeURIComponent(token);
 
         const response =
-            await fetch(
-                endpoint
-            );
+            await fetch(endpoint, {
+
+                cache: "no-store",
+
+                referrerPolicy: "no-referrer"
+            });
 
         const data =
-            await response.json();
+            await readAPIResponse(
+
+                response,
+
+                "Unable to load the document."
+            );
 
         if (
-            !response.ok
-            || !data.success
+            data.status === "superseded" ||
+            data.is_superseded === true ||
+            data.superseded_at != null
         ) {
 
-            throw new Error(
-                data.message
-                || "Unable to load the document."
-            );
+            showSupersededAgreement();
+
+            return;
         }
 
         signerRole =
-            data.signer_role
-            || "tenant";
+            data.signer_role || "tenant";
 
-
-
-                // MARK: - Document Type
-
-        const isInspection =
-            data.document_type === "inspection";
+        documentType =
+            data.document_type === "inspection"
+                ? "inspection"
+                : "lease";
 
         document.documentElement.dataset.documentType =
-            isInspection ? "inspection" : "lease";
+            documentType;
 
-        const documentLabel =
-            isInspection
-                ? "inspection report"
-                : "lease";
+        if (!isInspection()) {
+
+            agreementVersion =
+                data.agreement_version ?? 1;
+
+            if (
+                !Number.isSafeInteger(agreementVersion) ||
+                agreementVersion < 1
+            ) {
+
+                throw new Error(
+                    "The agreement version could not be verified."
+                );
+            }
+        }
+
+        const label =
+            documentLabel();
 
         // Update document review wording.
 
@@ -278,85 +402,121 @@ async function loadSigningRequest() {
             );
 
         if (reviewTitle) {
+
             reviewTitle.textContent =
-                `Review your ${documentLabel}`;
+                `Review your ${label}`;
         }
 
         if (reviewInstructions) {
-            reviewInstructions.textContent =
-                `Read the complete ${documentLabel} before signing.`;
-        }
 
-        // Update PDF loading message.
+            reviewInstructions.textContent =
+                `Read the complete ${label} before signing.`;
+        }
 
         const loadingLabel =
             pdfLoading.querySelector("span");
 
         if (loadingLabel) {
-            loadingLabel.textContent =
-                `Loading ${documentLabel}…`;
-        }
 
-        // Update PDF error heading.
+            loadingLabel.textContent =
+                `Loading ${label}…`;
+        }
 
         const pdfErrorHeading =
             pdfError.querySelector("strong");
 
         if (pdfErrorHeading) {
+
             pdfErrorHeading.textContent =
-                `Unable to display the ${documentLabel}.`;
+                `Unable to display the ${label}.`;
         }
 
-        // Update accessibility description.
-
         leasePDFViewer.setAttribute(
+
             "aria-label",
-            `Complete ${documentLabel}`
+
+            `Complete ${label}`
         );
 
-
-        
-
         const signerName =
-            data.signer_name
-            || data.tenant_name
-            || (
+            data.signer_name ||
+            data.tenant_name ||
+            (
                 signerRole === "landlord"
                     ? "Landlord"
                     : "Signer"
             );
 
+        const status =
+            data.status || "pending";
+
         tenantNameElement.textContent =
             `${signerName}, please review and sign.`;
 
         requestStatusElement.textContent =
-            formatStatus(
-                data.status
+            formatStatus(status);
+
+        loadingCard.classList.add("hidden");
+        errorCard.classList.add("hidden");
+        signingContent.classList.remove("hidden");
+
+        // Display the agreement version only
+        // after the original review labels are set.
+
+        showAgreementVersion();
+
+        // Already signed requests cannot accept
+        // another signature.
+
+        if (
+            status === "signed" ||
+            status === "completed"
+        ) {
+
+            showAlreadySigned(signerName);
+
+        } else if (
+            status === "waiting_for_tenants"
+        ) {
+
+            signingAllowed = false;
+
+            signatureCard.classList.add("hidden");
+
+            tenantNameElement.textContent =
+                `${signerName}, waiting for tenant signatures.`;
+
+        } else if (
+            status === "pending"
+        ) {
+
+            signingAllowed = true;
+
+            signatureCard.classList.remove("hidden");
+
+            requestAnimationFrame(
+                resizeCanvas
             );
 
-        loadingCard.classList.add(
-            "hidden"
-        );
+        } else {
 
-        signingContent.classList.remove(
-            "hidden"
-        );
+            throw new Error(
+                "This signing request is not currently available for signing."
+            );
+        }
 
-        requestAnimationFrame(
-            resizeCanvas
-        );
+        updateSigningButtons();
 
         if (!data.pdf_url) {
 
             showPDFError(
-                "The lease PDF is not available."
+                `The ${label} PDF is not currently available.`
             );
 
             return;
         }
 
-        currentPDFURL =
-            data.pdf_url;
+        currentPDFURL = data.pdf_url;
 
         await loadCompletePDF(
             currentPDFURL
@@ -364,82 +524,117 @@ async function loadSigningRequest() {
 
     } catch (error) {
 
-        console.error(
-            error
-        );
+        if (isSupersededError(error)) {
+
+            showSupersededAgreement();
+
+            return;
+        }
 
         showError(
-            error.message
-            || "Unable to load the document."
+
+            error.message ||
+            "Unable to load the document."
         );
+    }
+}
+
+
+// MARK: - Already Signed
+
+function showAlreadySigned(signerName) {
+
+    signingAllowed = false;
+    signingFinished = true;
+
+    signatureCard.classList.add("hidden");
+    finalReviewCard.classList.add("hidden");
+
+    testCompletionCard.classList.remove("hidden");
+
+    tenantNameElement.textContent =
+        `${signerName}, your signature has already been recorded.`;
+
+    requestStatusElement.textContent =
+        "Signed";
+
+    requestStatusElement.classList.add(
+        "status-badge-success"
+    );
+
+    const heading =
+        testCompletionCard.querySelector("h2");
+
+    const description =
+        testCompletionCard.querySelector("p");
+
+    const note =
+        testCompletionCard.querySelector(".small-note");
+
+    if (heading) {
+
+        heading.textContent =
+            "Already signed";
+    }
+
+    if (description) {
+
+        description.textContent =
+            `Your signature for this ${documentLabel()} has already been recorded.`;
+    }
+
+    if (note) {
+
+        note.textContent =
+            "No further signature is required for this document version.";
     }
 }
 
 
 // MARK: - Main Error
 
-function showError(
-    message
-) {
+function showError(message) {
 
-    loadingCard.classList.add(
-        "hidden"
-    );
+    signingAllowed = false;
 
-    signingContent.classList.add(
-        "hidden"
-    );
+    loadingCard.classList.add("hidden");
 
-    errorMessage.textContent =
-        message;
+    signingContent.classList.add("hidden");
 
-    errorCard.classList.remove(
-        "hidden"
-    );
+    errorMessage.textContent = message;
+
+    errorCard.classList.remove("hidden");
+
+    updateSigningButtons();
 }
 
 
 // MARK: - Format Status
 
-function formatStatus(
-    status
-) {
+function formatStatus(status) {
 
-    if (!status) {
+    return (status || "pending")
 
-        return "Pending";
-    }
+        .replaceAll("_", " ")
 
-    return status
-        .replaceAll(
-            "_",
-            " "
-        )
         .replace(
             /\b\w/g,
-            character =>
-                character.toUpperCase()
+            character => character.toUpperCase()
         );
 }
 
 
 // MARK: - PDF Loading
 
-async function loadCompletePDF(
-    pdfURL
-) {
+async function loadCompletePDF(pdfURL) {
 
-    pdfLoading.classList.remove(
-        "hidden"
-    );
+    pdfReady = false;
 
-    pdfError.classList.add(
-        "hidden"
-    );
+    updateSigningButtons();
 
-    pdfToolbar.classList.add(
-        "hidden"
-    );
+    pdfLoading.classList.remove("hidden");
+    pdfError.classList.add("hidden");
+    pdfToolbar.classList.add("hidden");
 
     leasePDFViewer.replaceChildren();
 
@@ -447,38 +642,40 @@ async function loadCompletePDF(
 
         const loadingTask =
             pdfjsLib.getDocument({
-                url:
-                    pdfURL
+
+                url: pdfURL
             });
 
-        loadedPDFDocument =
+        const pdf =
             await loadingTask.promise;
 
-        pdfPageCount.textContent =
-            loadedPDFDocument.numPages === 1
-                ? "1 page"
-                : `${loadedPDFDocument.numPages} pages`;
+        if (agreementSuperseded) {
 
-        pdfToolbar.classList.remove(
-            "hidden"
-        );
+            await pdf.destroy();
+
+            return;
+        }
+
+        loadedPDFDocument = pdf;
+
+        pdfPageCount.textContent =
+            pdf.numPages === 1
+                ? "1 page"
+                : `${pdf.numPages} pages`;
+
+        pdfToolbar.classList.remove("hidden");
 
         await renderAllPDFPages();
 
-        pdfLoading.classList.add(
-            "hidden"
-        );
+    } catch {
 
-    } catch (error) {
+        if (!agreementSuperseded) {
 
-        console.error(
-            "PDF loading error:",
-            error
-        );
-
-        showPDFError(
-            "The complete lease could not be displayed. Please reload the page and try again."
-        );
+            showPDFError(
+                `The complete ${documentLabel()} could not be displayed. ` +
+                "Please reload the page and try again."
+            );
+        }
     }
 }
 
@@ -487,7 +684,10 @@ async function loadCompletePDF(
 
 async function renderAllPDFPages() {
 
-    if (!loadedPDFDocument) {
+    const pdf =
+        loadedPDFDocument;
+
+    if (!pdf || agreementSuperseded) {
 
         return;
     }
@@ -495,172 +695,194 @@ async function renderAllPDFPages() {
     const generation =
         ++pdfRenderGeneration;
 
+    pdfReady = false;
+
+    updateSigningButtons();
+
+    pdfLoading.classList.remove("hidden");
+
+    pdfError.classList.add("hidden");
+
+    pdfToolbar.classList.remove("hidden");
+
     leasePDFViewer.replaceChildren();
 
-    const availableWidth =
-        Math.max(
-            280,
-            leasePDFViewer.clientWidth
-        );
+    try {
 
-    for (
-        let pageNumber = 1;
-        pageNumber <= loadedPDFDocument.numPages;
-        pageNumber += 1
-    ) {
+        const availableWidth =
+            Math.max(
 
-        if (
-            generation
-            !== pdfRenderGeneration
+                280,
+
+                leasePDFViewer.clientWidth
+            );
+
+        for (
+
+            let pageNumber = 1;
+
+            pageNumber <= pdf.numPages;
+
+            pageNumber += 1
+
         ) {
 
-            return;
+            if (
+                generation !== pdfRenderGeneration ||
+                agreementSuperseded
+            ) {
+
+                return;
+            }
+
+            const page =
+                await pdf.getPage(pageNumber);
+
+            if (
+                generation !== pdfRenderGeneration ||
+                agreementSuperseded
+            ) {
+
+                return;
+            }
+
+            const baseViewport =
+                page.getViewport({ scale: 1 });
+
+            const cssScale =
+                availableWidth / baseViewport.width;
+
+            const cssViewport =
+                page.getViewport({
+
+                    scale: cssScale
+                });
+
+            const pixelRatio =
+                Math.min(
+
+                    window.devicePixelRatio || 1,
+
+                    2
+                );
+
+            const renderViewport =
+                page.getViewport({
+
+                    scale: cssScale * pixelRatio
+                });
+
+            // Page wrapper.
+
+            const pageWrapper =
+                document.createElement("div");
+
+            pageWrapper.className =
+                "pdf-page-wrapper";
+
+            // Page number.
+
+            const pageHeader =
+                document.createElement("div");
+
+            pageHeader.className =
+                "pdf-page-header";
+
+            pageHeader.textContent =
+                `Page ${pageNumber} of ${pdf.numPages}`;
+
+            // Canvas.
+
+            const pageCanvas =
+                document.createElement("canvas");
+
+            pageCanvas.className =
+                "pdf-page-canvas";
+
+            pageCanvas.width =
+                Math.ceil(renderViewport.width);
+
+            pageCanvas.height =
+                Math.ceil(renderViewport.height);
+
+            pageCanvas.style.width =
+                `${Math.ceil(cssViewport.width)}px`;
+
+            pageCanvas.style.height =
+                `${Math.ceil(cssViewport.height)}px`;
+
+            const pageContext =
+                pageCanvas.getContext(
+
+                    "2d",
+
+                    { alpha: false }
+                );
+
+            pageWrapper.appendChild(pageHeader);
+
+            pageWrapper.appendChild(pageCanvas);
+
+            leasePDFViewer.appendChild(pageWrapper);
+
+            await page.render({
+
+                canvasContext: pageContext,
+
+                viewport: renderViewport
+
+            }).promise;
         }
 
-        const page =
-            await loadedPDFDocument.getPage(
-                pageNumber
+        // Enable signing only when every PDF page
+        // has rendered successfully.
+
+        if (
+            generation === pdfRenderGeneration &&
+            !agreementSuperseded
+        ) {
+
+            pdfReady = true;
+
+            pdfLoading.classList.add("hidden");
+
+            updateSigningButtons();
+        }
+
+    } catch {
+
+        if (
+            generation === pdfRenderGeneration &&
+            !agreementSuperseded
+        ) {
+
+            showPDFError(
+
+                `The complete ${documentLabel()} could not be displayed. ` +
+                "Please reload the page and try again."
             );
-
-        const baseViewport =
-            page.getViewport({
-                scale:
-                    1
-            });
-
-        const cssScale =
-            availableWidth
-            / baseViewport.width;
-
-        const cssViewport =
-            page.getViewport({
-                scale:
-                    cssScale
-            });
-
-        const pixelRatio =
-            Math.min(
-                window.devicePixelRatio
-                || 1,
-                2
-            );
-
-        const renderViewport =
-            page.getViewport({
-                scale:
-                    cssScale
-                    * pixelRatio
-            });
-
-
-        // Page Wrapper
-
-        const pageWrapper =
-            document.createElement(
-                "div"
-            );
-
-        pageWrapper.className =
-            "pdf-page-wrapper";
-
-
-        // Page Number
-
-        const pageHeader =
-            document.createElement(
-                "div"
-            );
-
-        pageHeader.className =
-            "pdf-page-header";
-
-        pageHeader.textContent =
-            `Page ${pageNumber} of ${loadedPDFDocument.numPages}`;
-
-
-        // Canvas
-
-        const pageCanvas =
-            document.createElement(
-                "canvas"
-            );
-
-        pageCanvas.className =
-            "pdf-page-canvas";
-
-        pageCanvas.width =
-            Math.ceil(
-                renderViewport.width
-            );
-
-        pageCanvas.height =
-            Math.ceil(
-                renderViewport.height
-            );
-
-        pageCanvas.style.width =
-            `${Math.ceil(cssViewport.width)}px`;
-
-        pageCanvas.style.height =
-            `${Math.ceil(cssViewport.height)}px`;
-
-        const pageContext =
-            pageCanvas.getContext(
-                "2d",
-                {
-                    alpha:
-                        false
-                }
-            );
-
-        pageWrapper.appendChild(
-            pageHeader
-        );
-
-        pageWrapper.appendChild(
-            pageCanvas
-        );
-
-        leasePDFViewer.appendChild(
-            pageWrapper
-        );
-
-
-        // Render
-
-        await page.render({
-            canvasContext:
-                pageContext,
-
-            viewport:
-                renderViewport
-        }).promise;
+        }
     }
 }
 
 
 // MARK: - PDF Error
 
-function showPDFError(
-    message
-) {
+function showPDFError(message) {
 
-    pdfLoading.classList.add(
-        "hidden"
-    );
+    pdfReady = false;
 
-    pdfToolbar.classList.add(
-        "hidden"
-    );
+    pdfLoading.classList.add("hidden");
+
+    pdfToolbar.classList.add("hidden");
 
     leasePDFViewer.replaceChildren();
 
-    pdfErrorMessage.textContent =
-        message;
+    pdfErrorMessage.textContent = message;
 
-    pdfError.classList.remove(
-        "hidden"
-    );
+    pdfError.classList.remove("hidden");
+
+    updateSigningButtons();
 }
 
 
@@ -672,55 +894,55 @@ function resizeCanvas() {
         canvas.getBoundingClientRect();
 
     const pixelRatio =
-        window.devicePixelRatio
-        || 1;
+        window.devicePixelRatio || 1;
 
     canvas.width =
         Math.max(
+
             1,
+
             Math.round(
-                rectangle.width
-                * pixelRatio
+                rectangle.width * pixelRatio
             )
         );
 
     canvas.height =
         Math.max(
+
             1,
+
             Math.round(
-                rectangle.height
-                * pixelRatio
+                rectangle.height * pixelRatio
             )
         );
 
     context.setTransform(
+
         pixelRatio,
+
         0,
+
         0,
+
         pixelRatio,
+
         0,
+
         0
     );
 
     configureDrawingContext();
 }
 
-
-// MARK: - Drawing Context
-
 function configureDrawingContext() {
 
-    context.lineWidth =
-        2.4;
+    context.lineWidth = 2.4;
 
-    context.lineCap =
-        "round";
+    context.lineCap = "round";
 
-    context.lineJoin =
-        "round";
+    context.lineJoin = "round";
 
-    context.strokeStyle =
-        "#111111";
+    context.strokeStyle = "#111111";
 }
 
 
@@ -736,28 +958,73 @@ function pointFromClientCoordinates(
 
     return {
 
-        x:
-            clientX
-            - rectangle.left,
+        x: clientX - rectangle.left,
 
-        y:
-            clientY
-            - rectangle.top
-
+        y: clientY - rectangle.top
     };
+}
+
+
+// MARK: - Signing Availability
+
+function canDrawSignature() {
+
+    return signingAllowed &&
+        pdfReady &&
+        !signatureAccepted &&
+        !isSubmitting &&
+        !signingFinished &&
+        !agreementSuperseded;
+}
+
+function updateSigningButtons() {
+
+    acceptButton.disabled =
+        !canDrawSignature() ||
+        !hasSignature ||
+        !consentCheckbox.checked;
+
+    completeSigningButton.disabled =
+        !signingAllowed ||
+        !pdfReady ||
+        !signatureAccepted ||
+        !acceptedSignatureDataURL ||
+        !consentCheckbox.checked ||
+        isSubmitting ||
+        signingFinished ||
+        agreementSuperseded;
+
+    replaceButton.disabled =
+        !signingAllowed ||
+        isSubmitting ||
+        signingFinished ||
+        agreementSuperseded;
+
+    clearButton.disabled =
+        !canDrawSignature();
+
+    consentCheckbox.disabled =
+        !signingAllowed ||
+        !pdfReady ||
+        signatureAccepted ||
+        isSubmitting ||
+        signingFinished ||
+        agreementSuperseded;
 }
 
 
 // MARK: - Draw
 
-function drawToPoint(
-    currentPoint
-) {
+function drawToPoint(currentPoint) {
 
     if (
-        !isDrawing
-        || !lastPoint
-        || signatureAccepted
+
+        !isDrawing ||
+
+        !lastPoint ||
+
+        !canDrawSignature()
+
     ) {
 
         return;
@@ -766,64 +1033,58 @@ function drawToPoint(
     context.beginPath();
 
     context.moveTo(
+
         lastPoint.x,
+
         lastPoint.y
     );
 
     context.lineTo(
+
         currentPoint.x,
+
         currentPoint.y
     );
 
     context.stroke();
 
-    lastPoint =
-        currentPoint;
+    lastPoint = currentPoint;
 
-    hasSignature =
-        true;
+    hasSignature = true;
 
-    updateAcceptButton();
+    updateSigningButtons();
 }
-
-
-// MARK: - Finish Drawing
 
 function finishDrawing() {
 
-    isDrawing =
-        false;
+    isDrawing = false;
 
-    lastPoint =
-        null;
+    lastPoint = null;
 }
 
 
 // MARK: - Pointer Events
 
-function beginPointerDrawing(
-    event
-) {
+function beginPointerDrawing(event) {
 
-    if (signatureAccepted) {
+    if (!canDrawSignature()) {
 
         return;
     }
 
     event.preventDefault();
 
-    isDrawing =
-        true;
+    isDrawing = true;
 
     lastPoint =
         pointFromClientCoordinates(
+
             event.clientX,
+
             event.clientY
         );
 
-    if (
-        canvas.setPointerCapture
-    ) {
+    if (canvas.setPointerCapture) {
 
         canvas.setPointerCapture(
             event.pointerId
@@ -831,14 +1092,11 @@ function beginPointerDrawing(
     }
 }
 
-
-function continuePointerDrawing(
-    event
-) {
+function continuePointerDrawing(event) {
 
     if (
-        !isDrawing
-        || signatureAccepted
+        !isDrawing ||
+        !canDrawSignature()
     ) {
 
         return;
@@ -847,17 +1105,17 @@ function continuePointerDrawing(
     event.preventDefault();
 
     drawToPoint(
+
         pointFromClientCoordinates(
+
             event.clientX,
+
             event.clientY
         )
     );
 }
 
-
-function endPointerDrawing(
-    event
-) {
+function endPointerDrawing(event) {
 
     if (!isDrawing) {
 
@@ -867,10 +1125,11 @@ function endPointerDrawing(
     event.preventDefault();
 
     if (
-        canvas.hasPointerCapture
-        && canvas.hasPointerCapture(
-            event.pointerId
-        )
+
+        canvas.hasPointerCapture &&
+
+        canvas.hasPointerCapture(event.pointerId)
+
     ) {
 
         canvas.releasePointerCapture(
@@ -882,13 +1141,11 @@ function endPointerDrawing(
 }
 
 
-// MARK: - iPhone Touch Events
+// MARK: - Touch Events
 
-function beginTouchDrawing(
-    event
-) {
+function beginTouchDrawing(event) {
 
-    if (signatureAccepted) {
+    if (!canDrawSignature()) {
 
         return;
     }
@@ -903,24 +1160,22 @@ function beginTouchDrawing(
         return;
     }
 
-    isDrawing =
-        true;
+    isDrawing = true;
 
     lastPoint =
         pointFromClientCoordinates(
+
             touch.clientX,
+
             touch.clientY
         );
 }
 
-
-function continueTouchDrawing(
-    event
-) {
+function continueTouchDrawing(event) {
 
     if (
-        !isDrawing
-        || signatureAccepted
+        !isDrawing ||
+        !canDrawSignature()
     ) {
 
         return;
@@ -937,17 +1192,17 @@ function continueTouchDrawing(
     }
 
     drawToPoint(
+
         pointFromClientCoordinates(
+
             touch.clientX,
+
             touch.clientY
         )
     );
 }
 
-
-function endTouchDrawing(
-    event
-) {
+function endTouchDrawing(event) {
 
     event.preventDefault();
 
@@ -959,43 +1214,42 @@ function endTouchDrawing(
 
 function clearCanvas() {
 
-    const rectangle =
-        canvas.getBoundingClientRect();
+    context.save();
+
+    context.setTransform(
+        1, 0, 0, 1, 0, 0
+    );
 
     context.clearRect(
-        0,
-        0,
-        rectangle.width,
-        rectangle.height
-    );
-}
 
+        0,
+
+        0,
+
+        canvas.width,
+
+        canvas.height
+    );
+
+    context.restore();
+}
 
 function clearSignature() {
 
-    if (signatureAccepted) {
+    if (!canDrawSignature()) {
 
         return;
     }
 
+    finishDrawing();
+
     clearCanvas();
 
-    hasSignature =
-        false;
+    hasSignature = false;
 
-    signatureMessage.textContent =
-        "";
+    signatureMessage.textContent = "";
 
-    updateAcceptButton();
-}
-
-
-function updateAcceptButton() {
-
-    acceptButton.disabled =
-        !hasSignature
-        || !consentCheckbox.checked
-        || signatureAccepted;
+    updateSigningButtons();
 }
 
 
@@ -1004,31 +1258,28 @@ function updateAcceptButton() {
 function croppedSignatureDataURL() {
 
     const pixelRatio =
-        window.devicePixelRatio
-        || 1;
+        window.devicePixelRatio || 1;
 
     const imageData =
         context.getImageData(
+
             0,
+
             0,
+
             canvas.width,
+
             canvas.height
         );
 
     const data =
         imageData.data;
 
-    let minX =
-        canvas.width;
+    let minX = canvas.width;
+    let minY = canvas.height;
 
-    let minY =
-        canvas.height;
-
-    let maxX =
-        -1;
-
-    let maxY =
-        -1;
+    let maxX = -1;
+    let maxY = -1;
 
     for (
         let y = 0;
@@ -1043,86 +1294,54 @@ function croppedSignatureDataURL() {
         ) {
 
             const index =
-                (
-                    y
-                    * canvas.width
-                    + x
-                )
-                * 4;
+                (y * canvas.width + x) * 4;
 
             const alpha =
-                data[
-                    index + 3
-                ];
+                data[index + 3];
 
-            if (
-                alpha > 10
-            ) {
+            if (alpha > 10) {
 
-                minX =
-                    Math.min(
-                        minX,
-                        x
-                    );
+                minX = Math.min(minX, x);
+                minY = Math.min(minY, y);
 
-                minY =
-                    Math.min(
-                        minY,
-                        y
-                    );
-
-                maxX =
-                    Math.max(
-                        maxX,
-                        x
-                    );
-
-                maxY =
-                    Math.max(
-                        maxY,
-                        y
-                    );
+                maxX = Math.max(maxX, x);
+                maxY = Math.max(maxY, y);
             }
         }
     }
 
+    // Do not submit an empty signature image.
+
     if (
-        maxX < minX
-        || maxY < minY
+        maxX < minX ||
+        maxY < minY
     ) {
 
-        return canvas.toDataURL(
-            "image/png"
-        );
+        return null;
     }
 
     const padding =
-        Math.round(
-            12
-            * pixelRatio
-        );
+        Math.round(12 * pixelRatio);
 
     minX =
-        Math.max(
-            0,
-            minX - padding
-        );
+        Math.max(0, minX - padding);
 
     minY =
-        Math.max(
-            0,
-            minY - padding
-        );
+        Math.max(0, minY - padding);
 
     maxX =
         Math.min(
+
             canvas.width - 1,
+
             maxX + padding
         );
 
     maxY =
         Math.min(
+
             canvas.height - 1,
+
             maxY + padding
         );
 
@@ -1133,43 +1352,50 @@ function croppedSignatureDataURL() {
         maxY - minY + 1;
 
     const croppedCanvas =
-        document.createElement(
-            "canvas"
-        );
+        document.createElement("canvas");
 
-    croppedCanvas.width =
-        cropWidth;
+    croppedCanvas.width = cropWidth;
 
-    croppedCanvas.height =
-        cropHeight;
+    croppedCanvas.height = cropHeight;
 
     const croppedContext =
-        croppedCanvas.getContext(
-            "2d"
-        );
+        croppedCanvas.getContext("2d");
 
     croppedContext.drawImage(
+
         canvas,
+
         minX,
+
         minY,
+
         cropWidth,
+
         cropHeight,
+
         0,
+
         0,
+
         cropWidth,
+
         cropHeight
     );
 
-    return croppedCanvas
-        .toDataURL(
-            "image/png"
-        );
+    return croppedCanvas.toDataURL(
+        "image/png"
+    );
 }
 
 
 // MARK: - Accept Signature
 
 function acceptSignature() {
+
+    if (!canDrawSignature()) {
+
+        return;
+    }
 
     if (!hasSignature) {
 
@@ -1179,9 +1405,7 @@ function acceptSignature() {
         return;
     }
 
-    if (
-        !consentCheckbox.checked
-    ) {
+    if (!consentCheckbox.checked) {
 
         signatureMessage.textContent =
             "Confirm your consent before continuing.";
@@ -1189,18 +1413,24 @@ function acceptSignature() {
         return;
     }
 
-    acceptedSignatureDataURL =
+    const signature =
         croppedSignatureDataURL();
 
-    signatureAccepted =
-        true;
+    if (!signature) {
 
-    isDrawing =
-        false;
+        signatureMessage.textContent =
+            "Draw a valid signature before continuing.";
 
-    canvas.classList.add(
-        "canvas-locked"
-    );
+        return;
+    }
+
+    acceptedSignatureDataURL = signature;
+
+    signatureAccepted = true;
+
+    finishDrawing();
+
+    canvas.classList.add("canvas-locked");
 
     signatureWrapper.classList.add(
         "signature-wrapper-accepted"
@@ -1210,27 +1440,15 @@ function acceptSignature() {
         "hidden"
     );
 
-    clearButton.classList.add(
-        "hidden"
-    );
+    clearButton.classList.add("hidden");
 
-    replaceButton.classList.remove(
-        "hidden"
-    );
+    replaceButton.classList.remove("hidden");
 
-    consentRow.classList.add(
-        "consent-locked"
-    );
+    consentRow.classList.add("consent-locked");
 
-    consentCheckbox.disabled =
-        true;
+    acceptButton.classList.add("hidden");
 
-    acceptButton.classList.add(
-        "hidden"
-    );
-
-    signatureMessage.textContent =
-        "";
+    signatureMessage.textContent = "";
 
     requestStatusElement.textContent =
         "Signature Accepted";
@@ -1242,16 +1460,15 @@ function acceptSignature() {
     signedDateText.textContent =
         `Signing date: ${formattedSigningDate()}`;
 
-    finalReviewCard.classList.remove(
-        "hidden"
-    );
+    finalReviewCard.classList.remove("hidden");
+
+    updateSigningButtons();
 
     finalReviewCard.scrollIntoView({
-        behavior:
-            "smooth",
 
-        block:
-            "center"
+        behavior: "smooth",
+
+        block: "center"
     });
 }
 
@@ -1260,15 +1477,26 @@ function acceptSignature() {
 
 function replaceSignature() {
 
-    signatureAccepted =
-        false;
+    if (
 
-    acceptedSignatureDataURL =
-        null;
+        !signingAllowed ||
 
-    canvas.classList.remove(
-        "canvas-locked"
-    );
+        isSubmitting ||
+
+        signingFinished ||
+
+        agreementSuperseded
+
+    ) {
+
+        return;
+    }
+
+    signatureAccepted = false;
+
+    acceptedSignatureDataURL = null;
+
+    canvas.classList.remove("canvas-locked");
 
     signatureWrapper.classList.remove(
         "signature-wrapper-accepted"
@@ -1278,35 +1506,19 @@ function replaceSignature() {
         "hidden"
     );
 
-    clearButton.classList.remove(
-        "hidden"
-    );
+    clearButton.classList.remove("hidden");
 
-    replaceButton.classList.add(
-        "hidden"
-    );
+    replaceButton.classList.add("hidden");
 
-    consentRow.classList.remove(
-        "consent-locked"
-    );
+    consentRow.classList.remove("consent-locked");
 
-    consentCheckbox.disabled =
-        false;
+    consentCheckbox.checked = false;
 
-    consentCheckbox.checked =
-        false;
+    acceptButton.classList.remove("hidden");
 
-    acceptButton.classList.remove(
-        "hidden"
-    );
+    finalReviewCard.classList.add("hidden");
 
-    finalReviewCard.classList.add(
-        "hidden"
-    );
-
-    testCompletionCard.classList.add(
-        "hidden"
-    );
+    testCompletionCard.classList.add("hidden");
 
     requestStatusElement.textContent =
         "Pending";
@@ -1315,12 +1527,15 @@ function replaceSignature() {
         "status-badge-success"
     );
 
+    finishDrawing();
+
     clearCanvas();
 
-    hasSignature =
-        false;
+    hasSignature = false;
 
-    updateAcceptButton();
+    resizeCanvas();
+
+    updateSigningButtons();
 }
 
 
@@ -1329,44 +1544,24 @@ function replaceSignature() {
 function formattedSigningDate() {
 
     return new Intl.DateTimeFormat(
+
         undefined,
+
         {
 
-            year:
-                "numeric",
+            year: "numeric",
 
-            month:
-                "long",
+            month: "long",
 
-            day:
-                "numeric",
+            day: "numeric",
 
-            hour:
-                "numeric",
+            hour: "numeric",
 
-            minute:
-                "2-digit"
-
+            minute: "2-digit"
         }
-    ).format(
-        new Date()
-    );
+
+    ).format(new Date());
 }
-
-
-
-
-// MARK: - Endpoint Selection
-
-function completionEndpoint() {
-
-    return "https://ltatudiuhozwbufqybxd.supabase.co/functions/v1/complete-document-signing";
-
-}
-
-
-
-
 
 
 // MARK: - Complete Signing
@@ -1374,432 +1569,460 @@ function completionEndpoint() {
 async function completeSigning() {
 
     if (
-        !signatureAccepted
-        || !acceptedSignatureDataURL
-    ) {
 
-        completionMessage.textContent =
-            "Accept your signature before completing the document.";
+        !signingAllowed ||
+
+        !pdfReady ||
+
+        !signatureAccepted ||
+
+        !acceptedSignatureDataURL ||
+
+        !consentCheckbox.checked ||
+
+        isSubmitting ||
+
+        signingFinished ||
+
+        agreementSuperseded
+
+    ) {
 
         return;
     }
 
-    completeSigningButton.disabled =
-        true;
+    isSubmitting = true;
+
+    updateSigningButtons();
 
     completeSigningButton.textContent =
         signerRole === "landlord"
-            ? "Completing Lease…"
+
+            ? (
+                isInspection()
+                    ? "Completing Inspection…"
+                    : "Completing Lease…"
+              )
+
             : "Completing…";
 
-    completionMessage.textContent =
-        "";
+    completionMessage.textContent = "";
 
     try {
 
-        const endpoint =
-            completionEndpoint();
-
         const response =
             await fetch(
-                endpoint,
+
+                `${apiBase}/complete-document-signing`,
+
                 {
 
-                    method:
-                        "POST",
+                    method: "POST",
+
+                    cache: "no-store",
+
+                    referrerPolicy: "no-referrer",
 
                     headers: {
 
                         "Content-Type":
                             "application/json"
-
                     },
 
-                    body:
-                        JSON.stringify({
+                    body: JSON.stringify({
 
-                            token:
-                                token,
+                        token: token,
 
-                            signature_data_url:
-                                acceptedSignatureDataURL
-
-                        })
-
+                        signature_data_url:
+                            acceptedSignatureDataURL
+                    })
                 }
             );
 
         const data =
-            await response.json();
+            await readAPIResponse(
 
-        if (
-            !response.ok
-            || !data.success
-        ) {
+                response,
 
-            throw new Error(
-                data.message
-                || "Unable to complete signing."
+                "Unable to complete signing."
             );
+
+        // The backend has confirmed that the
+        // signature was recorded successfully.
+
+        signingFinished = true;
+
+        signingAllowed = false;
+
+        acceptedSignatureDataURL = null;
+
+        finishDrawing();
+
+        signatureCard.classList.add("hidden");
+
+        finalReviewCard.classList.add("hidden");
+
+        showSuccessfulCompletion(data);
+
+    } catch (error) {
+
+        if (isSupersededError(error)) {
+
+            showSupersededAgreement();
+
+            return;
         }
 
-        finalReviewCard.classList.add(
-            "hidden"
-        );
+        completionMessage.textContent =
+            error.message ||
+            "The signing result could not be confirmed. " +
+            "Check the document status before trying again.";
 
-        testCompletionCard.classList.remove(
-            "hidden"
-        );
+    } finally {
 
-        requestStatusElement.textContent =
-            signerRole === "landlord"
-                ? "Completed"
-                : "Signed";
+        isSubmitting = false;
 
-        requestStatusElement.classList.add(
-            "status-badge-success"
-        );
+        completeSigningButton.textContent =
+            "Complete Signing";
 
-        const completionHeading =
-            testCompletionCard.querySelector(
-                "h2"
-            );
+        updateSigningButtons();
+    }
+}
 
-        const completionText =
-            testCompletionCard.querySelector(
-                "p"
-            );
 
-        const smallNote =
-            testCompletionCard.querySelector(
-                ".small-note"
-            );
+// MARK: - Completion Screen
 
-        if (
-            completionHeading
-        ) {
+function showSuccessfulCompletion(data) {
 
-            completionHeading.textContent =
-                signerRole === "landlord"
-                    ? "Lease fully signed"
-                    : "Document signed";
+    testCompletionCard.classList.remove(
+        "hidden"
+    );
+
+    requestStatusElement.textContent =
+        signerRole === "landlord"
+            ? "Completed"
+            : "Signed";
+
+    requestStatusElement.classList.add(
+        "status-badge-success"
+    );
+
+    const heading =
+        testCompletionCard.querySelector("h2");
+
+    const description =
+        testCompletionCard.querySelector("p");
+
+    const note =
+        testCompletionCard.querySelector(".small-note");
+
+    const label =
+        documentLabel();
+
+    const versionDescription =
+        !isInspection() && agreementVersion > 1
+            ? `Version ${agreementVersion} of the lease`
+            : `The ${label}`;
+
+    if (signerRole === "landlord") {
+
+        if (heading) {
+
+            heading.textContent =
+                isInspection()
+                    ? "Inspection report fully signed"
+                    : "Lease fully signed";
+        }
+
+        if (description) {
+
+            description.textContent =
+                `${versionDescription} is now fully signed.`;
+        }
+
+        if (note) {
+
+            note.textContent =
+                `The completed ${label} has been saved securely.`;
         }
 
         if (
-            completionText
+            data.completion_emails_need_attention === true &&
+            note
         ) {
 
-            if (
-                signerRole === "landlord"
-            ) {
+            note.textContent +=
+                " Some completion emails may require attention.";
+        }
 
-                completionText.textContent =
-                    "The landlord signature was saved and the lease is now fully signed.";
+    } else {
+
+        if (heading) {
+
+            heading.textContent =
+                "Your signature was saved";
+        }
+
+        if (description) {
+
+            if (data.all_tenants_signed) {
+
+                description.textContent =
+                    "Your signature was saved. All tenants have now signed.";
 
             } else if (
-                data.all_tenants_signed
+
+                typeof data.remaining_tenants === "number" &&
+
+                data.remaining_tenants > 0
+
             ) {
 
-                completionText.textContent =
-                    "Your signature was saved. All tenants have now signed and the lease is ready for the landlord.";
-
-            } else if (
-                typeof data.remaining_tenants
-                    === "number"
-                && data.remaining_tenants > 0
-            ) {
-
-                completionText.textContent =
+                description.textContent =
                     data.remaining_tenants === 1
+
                         ? "Your signature was saved. Waiting for 1 other tenant to sign."
+
                         : `Your signature was saved. Waiting for ${data.remaining_tenants} other tenants to sign.`;
 
             } else {
 
-                completionText.textContent =
+                description.textContent =
                     "Your signature was saved successfully.";
             }
         }
 
-        if (
-            smallNote
-        ) {
+        if (note) {
 
-            if (
-                signerRole === "landlord"
-            ) {
-
-                smallNote.textContent =
-                    "The fully executed lease has been saved securely.";
-
-            } else if (
+            note.textContent =
                 data.all_tenants_signed
-            ) {
 
-                smallNote.textContent =
-                    "The tenant-signed lease is now ready for landlord signing.";
+                    ? `The ${label} is ready for landlord signing.`
 
-            } else {
-
-                smallNote.textContent =
-                    "No further action is required from you.";
-            }
+                    : "No further signature is required from you for this version.";
         }
-
-
-
-                // MARK: - Inspection Completion Wording
-
-        // Preserve the existing lease messages.
-        // Customize completed inspection reports.
 
         if (
-            document.documentElement.dataset.documentType
-            === "inspection"
+            !isInspection() &&
+            agreementVersion > 1 &&
+            note
         ) {
 
-            if (completionHeading) {
-
-                completionHeading.textContent =
-                    signerRole === "landlord"
-                        ? "Inspection report fully signed"
-                        : "Your signature was saved";
-            }
-
-            if (signerRole === "landlord") {
-
-                if (completionText) {
-
-                    completionText.textContent =
-                        "Both parties have signed the inspection report.";
-                }
-
-                if (smallNote) {
-
-                    smallNote.textContent =
-                        "The completed inspection report has been saved securely.";
-                }
-
-            } else if (data.all_tenants_signed) {
-
-                if (completionText) {
-
-                    completionText.textContent =
-                        "All tenants have signed. The inspection report is ready for the landlord.";
-                }
-
-                if (smallNote) {
-
-                    smallNote.textContent =
-                        "The tenant-signed inspection report has been saved securely.";
-                }
-            }
+            note.textContent =
+                `Your signature applies to lease Version ${agreementVersion}. ` +
+                note.textContent;
         }
-
-
-        
-        testCompletionCard.scrollIntoView({
-
-            behavior:
-                "smooth",
-
-            block:
-                "center"
-
-        });
-
-    } catch (error) {
-
-        console.error(
-            error
-        );
-
-        completionMessage.textContent =
-            error.message
-            || "Unable to complete signing.";
-
-        completeSigningButton.disabled =
-            false;
-
-        completeSigningButton.textContent =
-            "Complete Signing";
     }
+
+    testCompletionCard.scrollIntoView({
+
+        behavior: "smooth",
+
+        block: "center"
+    });
 }
 
 
 // MARK: - Event Listeners
 
-canvas.addEventListener(
-    "pointerdown",
-    beginPointerDrawing
-);
+// Pointer events are supported by current
+// browsers, including iPhone Safari.
+//
+// Use touch events only as a fallback
+// to avoid processing the same stroke twice.
 
-canvas.addEventListener(
-    "pointermove",
-    continuePointerDrawing
-);
+if (window.PointerEvent) {
 
-canvas.addEventListener(
-    "pointerup",
-    endPointerDrawing
-);
+    canvas.addEventListener(
 
-canvas.addEventListener(
-    "pointercancel",
-    endPointerDrawing
-);
+        "pointerdown",
 
-canvas.addEventListener(
-    "touchstart",
-    beginTouchDrawing,
-    {
-        passive:
-            false
-    }
-);
+        beginPointerDrawing
+    );
 
-canvas.addEventListener(
-    "touchmove",
-    continueTouchDrawing,
-    {
-        passive:
-            false
-    }
-);
+    canvas.addEventListener(
 
-canvas.addEventListener(
-    "touchend",
-    endTouchDrawing,
-    {
-        passive:
-            false
-    }
-);
+        "pointermove",
 
-canvas.addEventListener(
-    "touchcancel",
-    endTouchDrawing,
-    {
-        passive:
-            false
-    }
-);
+        continuePointerDrawing
+    );
+
+    canvas.addEventListener(
+
+        "pointerup",
+
+        endPointerDrawing
+    );
+
+    canvas.addEventListener(
+
+        "pointercancel",
+
+        endPointerDrawing
+    );
+
+    canvas.addEventListener(
+
+        "lostpointercapture",
+
+        finishDrawing
+    );
+
+} else {
+
+    canvas.addEventListener(
+
+        "touchstart",
+
+        beginTouchDrawing,
+
+        { passive: false }
+    );
+
+    canvas.addEventListener(
+
+        "touchmove",
+
+        continueTouchDrawing,
+
+        { passive: false }
+    );
+
+    canvas.addEventListener(
+
+        "touchend",
+
+        endTouchDrawing,
+
+        { passive: false }
+    );
+
+    canvas.addEventListener(
+
+        "touchcancel",
+
+        endTouchDrawing,
+
+        { passive: false }
+    );
+}
+
+canvas.style.touchAction = "none";
 
 clearButton.addEventListener(
+
     "click",
+
     clearSignature
 );
 
 replaceButton.addEventListener(
+
     "click",
+
     replaceSignature
 );
 
 consentCheckbox.addEventListener(
+
     "change",
-    updateAcceptButton
+
+    updateSigningButtons
 );
 
 acceptButton.addEventListener(
+
     "click",
+
     acceptSignature
 );
 
 completeSigningButton.addEventListener(
+
     "click",
+
     completeSigning
 );
 
 
 // MARK: - Window Resize
 
-// iPhone Safari changes its toolbar height
-// while scrolling.
-//
-// This can trigger resize events even though
-// the actual screen width has not changed.
-//
-// Only resize the signature canvas and
-// re-render PDF pages when the viewport
-// WIDTH changes.
-//
-// This prevents unnecessary PDF rendering
-// and scrolling interruptions.
-
 let lastLayoutWidth =
     window.innerWidth;
 
+window.addEventListener("resize", () => {
 
-window.addEventListener(
-    "resize",
-    () => {
+    if (agreementSuperseded) {
 
-        const currentWidth =
-            window.innerWidth;
-
-
-        // Ignore toolbar-related resize events.
-
-        if (
-            Math.abs(
-                currentWidth - lastLayoutWidth
-            ) < 4
-        ) {
-
-            return;
-        }
-
-
-        // The screen width genuinely changed,
-        // such as when rotating the phone.
-
-        lastLayoutWidth =
-            currentWidth;
-
-
-        // Resize signature canvas only
-        // when no signature has been drawn.
-
-        if (
-            !hasSignature
-            && !signatureAccepted
-        ) {
-
-            resizeCanvas();
-        }
-
-
-        // Re-render the PDF only when
-        // the screen width changes.
-
-        if (
-            loadedPDFDocument
-        ) {
-
-            clearTimeout(
-                pdfResizeTimer
-            );
-
-
-            pdfResizeTimer =
-                setTimeout(
-                    () => {
-
-                        renderAllPDFPages()
-                            .catch(
-                                error => {
-
-                                    console.error(
-                                        "PDF resize render error:",
-                                        error
-                                    );
-
-                                }
-                            );
-
-                    },
-                    250
-                );
-        }
+        return;
     }
-);
+
+    const currentWidth =
+        window.innerWidth;
+
+    // Ignore iPhone Safari toolbar
+    // height changes while scrolling.
+
+    if (
+
+        Math.abs(
+            currentWidth - lastLayoutWidth
+        ) < 4
+
+    ) {
+
+        return;
+    }
+
+    lastLayoutWidth =
+        currentWidth;
+
+    // Preserve an existing signature.
+
+    if (
+
+        !hasSignature &&
+
+        !signatureAccepted &&
+
+        !signingFinished &&
+
+        signingAllowed
+
+    ) {
+
+        resizeCanvas();
+    }
+
+    if (loadedPDFDocument) {
+
+        clearTimeout(pdfResizeTimer);
+
+        pdfResizeTimer =
+            setTimeout(
+
+                () => {
+
+                    renderAllPDFPages();
+                },
+
+                250
+            );
+    }
+});
+
+
+// MARK: - Start
+
+updateSigningButtons();
+
+if (!token) {
+
+    showError(
+        "This signing link does not contain a token."
+    );
+
+} else {
+
+    loadSigningRequest();
+}

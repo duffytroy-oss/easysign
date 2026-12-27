@@ -1,20 +1,39 @@
+
+
 <!doctype html>
+
 <html lang="en">
 
 <head>
+
     <meta charset="utf-8">
 
     <meta
+
+        name="referrer"
+
+        content="no-referrer"
+
+    >
+
+    <meta
+
         name="viewport"
+
         content="width=device-width, initial-scale=1"
+
     >
 
     <title>Sign Document</title>
 
     <link
+
         rel="stylesheet"
+
         href="styles.css?v=9"
+
     >
+
 </head>
 
 <body>
@@ -26,20 +45,29 @@
             <div>
 
                 <h1>
+
                     EasySign
+
                 </h1>
 
                 <p id="tenantName">
+
                     Loading document…
+
                 </p>
 
             </div>
 
             <span
+
                 id="requestStatus"
+
                 class="status-badge"
+
             >
+
                 Pending
+
             </span>
 
         </div>
@@ -51,43 +79,70 @@
         <!-- Loading -->
 
         <section
+
             id="loadingCard"
+
             class="card loading-card"
+
         >
 
             <div class="spinner"></div>
 
             <p>
+
                 Loading your document…
+
             </p>
 
         </section>
-
 
         <!-- Error -->
 
         <section
+
             id="errorCard"
+
             class="card hidden"
+
         >
 
             <h2>
+
                 Unable to open document
+
             </h2>
 
             <p id="errorMessage">
+
                 The signing link may be invalid or expired.
+
             </p>
 
         </section>
 
-
         <!-- Signing Content -->
 
         <div
+
             id="signingContent"
+
             class="hidden"
+
         >
+
+            <!-- Agreement Version -->
+
+            <!--
+
+                The updated sign.js automatically inserts
+
+                the agreement version notice here for leases.
+
+                Inspection reports do not display a
+
+                lease agreement version.
+
+            -->
 
             <!-- Document Review -->
 
@@ -98,86 +153,111 @@
                     <div>
 
                         <h2>
+
                             Review your document
+
                         </h2>
 
                         <p>
+
                             Read the complete lease before signing.
+
                         </p>
 
                     </div>
 
                 </div>
 
-
                 <!-- PDF Loading -->
 
                 <div
+
                     id="pdfLoading"
+
                     class="pdf-loading"
+
                 >
 
                     <div class="spinner"></div>
 
                     <span>
+
                         Loading complete lease…
+
                     </span>
 
                 </div>
-
 
                 <!-- PDF Error -->
 
                 <div
+
                     id="pdfError"
+
                     class="pdf-error hidden"
+
                 >
 
                     <strong>
+
                         Unable to display the lease.
+
                     </strong>
 
                     <p id="pdfErrorMessage">
+
                         Please try reloading this page.
+
                     </p>
 
                 </div>
 
-
                 <!-- PDF Information -->
 
                 <div
+
                     id="pdfToolbar"
+
                     class="pdf-toolbar hidden"
+
                 >
 
                     <span id="pdfPageCount">
+
                         Document
+
                     </span>
 
                     <span>
+
                         Scroll to review all pages
+
                     </span>
 
                 </div>
 
-
                 <!-- Complete PDF -->
 
                 <div
+
                     id="leasePDFViewer"
+
                     class="pdf-viewer"
+
                     aria-label="Complete lease agreement"
+
                 ></div>
 
             </section>
 
-
             <!-- Signature -->
 
             <section
+
                 id="signatureCard"
+
                 class="card signature-section"
+
             >
 
                 <div class="section-heading">
@@ -185,12 +265,17 @@
                     <div>
 
                         <h2>
+
                             Your signature
+
                         </h2>
 
                         <p>
+
                             Draw your signature using your finger,
+
                             mouse, or trackpad.
+
                         </p>
 
                     </div>
@@ -198,32 +283,47 @@
                 </div>
 
                 <div
+
                     id="signatureWrapper"
+
                     class="signature-wrapper"
+
                 >
 
                     <canvas
+
                         id="signatureCanvas"
+
                         aria-label="Signature drawing area"
+
                     ></canvas>
 
                     <span class="signature-line"></span>
 
                     <span class="signature-hint">
+
                         Sign above the line
+
                     </span>
 
                     <div
+
                         id="signatureLockedOverlay"
+
                         class="signature-locked-overlay hidden"
+
                     >
 
                         <div class="accepted-checkmark">
+
                             ✓
+
                         </div>
 
                         <strong>
+
                             Signature Accepted
+
                         </strong>
 
                     </div>
@@ -233,80 +333,121 @@
                 <div class="signature-actions">
 
                     <button
+
                         id="clearSignatureButton"
+
                         class="secondary-button"
+
                         type="button"
+
                     >
+
                         Clear
+
                     </button>
 
                     <button
+
                         id="replaceSignatureButton"
+
                         class="secondary-button hidden"
+
                         type="button"
+
                     >
+
                         Replace Signature
+
                     </button>
 
                 </div>
 
                 <label
+
                     id="consentRow"
+
                     class="consent-row"
+
                 >
 
                     <input
+
                         id="consentCheckbox"
+
                         type="checkbox"
+
                     >
 
                     <span>
+
                         I have reviewed this document and agree
+
                         that this electronic signature represents
+
                         my intent to sign it.
+
                     </span>
 
                 </label>
 
                 <button
+
                     id="acceptSignatureButton"
+
                     class="primary-button"
+
                     type="button"
+
                     disabled
+
                 >
+
                     Accept Signature
+
                 </button>
 
                 <p
+
                     id="signatureMessage"
+
                     class="form-message"
+
                 ></p>
 
             </section>
 
-
             <!-- Final Review -->
 
             <section
+
                 id="finalReviewCard"
+
                 class="card hidden"
+
             >
 
                 <div class="completion-heading">
 
                     <div class="completion-icon">
+
                         ✓
+
                     </div>
 
                     <div>
 
                         <h2>
+
                             Ready to complete
+
                         </h2>
 
                         <p>
+
                             Review the information below before
+
                             submitting your signed document.
+
                         </p>
 
                     </div>
@@ -318,11 +459,15 @@
                     <div class="review-row">
 
                         <span class="review-checkmark">
+
                             ✓
+
                         </span>
 
                         <span>
+
                             Document reviewed
+
                         </span>
 
                     </div>
@@ -330,11 +475,15 @@
                     <div class="review-row">
 
                         <span class="review-checkmark">
+
                             ✓
+
                         </span>
 
                         <span>
+
                             Signature accepted
+
                         </span>
 
                     </div>
@@ -342,11 +491,15 @@
                     <div class="review-row">
 
                         <span class="review-checkmark">
+
                             ✓
+
                         </span>
 
                         <span id="signedDateText">
+
                             Signing date recorded
+
                         </span>
 
                     </div>
@@ -354,44 +507,63 @@
                 </div>
 
                 <button
+
                     id="completeSigningButton"
+
                     class="primary-button"
+
                     type="button"
+
+                    disabled
+
                 >
+
                     Complete Signing
+
                 </button>
 
                 <p
+
                     id="completionMessage"
+
                     class="form-message"
+
                 ></p>
 
             </section>
 
-
             <!-- Completion -->
 
             <section
+
                 id="testCompletionCard"
+
                 class="card success-card hidden"
+
             >
 
                 <div class="large-success-icon">
+
                     ✓
+
                 </div>
 
                 <h2>
-                    Signing test complete
+
+                    Document signed
+
                 </h2>
 
                 <p>
-                    Your signature was captured successfully.
-                    It has not been uploaded yet.
+
+                    Your signing result will appear here.
+
                 </p>
 
                 <p class="small-note">
-                    The next step will securely save the signature
-                    and update the signing request in EasySign.
+
+                    EasySign securely processes your signed document.
+
                 </p>
 
             </section>
@@ -400,10 +572,15 @@
 
     </main>
 
-<script
-    type="module"
-    src="sign.js?v=10"
-></script>
+    <!-- EasySign JavaScript -->
+
+    <script
+
+        type="module"
+
+        src="sign.js?v=11"
+
+    ></script>
 
 </body>
 
